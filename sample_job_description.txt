@@ -1,0 +1,21 @@
+
+Company Name: ABC Technologies
+
+Job Title: Python Developer
+
+Eligibility Criteria:
+- Degree: B.Tech or B.E
+- Eligible Branches: Computer Science, IT, Electronics
+- Minimum Percentage: 60%
+- Graduation Batch: 2027
+- Maximum Active Backlogs: 0
+
+Required Skills:
+- Python
+- SQL
+- Problem Solving
+- Communication Skills
+
+Experience: Freshers
+
+Application Deadline: 15 January 2027

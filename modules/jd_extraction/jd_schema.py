@@ -20,9 +20,19 @@ class JobDescriptionSchema(BaseModel):
         le=10
     )
 
+    min_percentage: float | None = Field(
+        default=None,
+        ge=0,
+        le=100
+    )
+
     max_active_backlogs: int | None = Field(
         default=None,
         ge=0
     )
 
     application_deadline: str | None = None
+
+    missing_information: list[str] = Field(
+        default_factory=list
+    )
