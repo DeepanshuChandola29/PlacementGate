@@ -1,6 +1,10 @@
 from modules.email_ingestion.attachment_handler import (
     download_email_attachment
 )
+from database.database import (
+    get_existing_jd_hashes,
+    save_processed_jd
+)
 
 from modules.jd_extraction.document_reader import extract_text
 from modules.jd_extraction.deduplication import generate_jd_hash
@@ -68,14 +72,20 @@ def process_placement_emails(max_results=10):
     return processed_emails
 
 
-def process_jd_attachments(processed_emails, existing_hashes=None):
+
+def process_jd_attachments(
+    processed_emails,
+    existing_hashes=None,
+    db_path=None
+):
     """
     Download JD attachments, extract text,
-    detect duplicates and send unique JDs to Gemini.
+    detect duplicates using SQLite and send unique JDs to Gemini.
     """
 
+    # Load previously processed hashes from SQLite
     if existing_hashes is None:
-        existing_hashes = set()
+        existing_hashes = get_existing_jd_hashes(db_path)
 
     for email in processed_emails:
 
@@ -113,10 +123,10 @@ def process_jd_attachments(processed_emails, existing_hashes=None):
                 if not jd_text.strip():
                     raise ValueError("No text found in JD document.")
 
-                # Generate a fingerprint for the JD
+                # Generate SHA-256 fingerprint
                 jd_hash = generate_jd_hash(jd_text)
 
-                # Check whether this JD was already processed
+                # Check previously processed JDs
                 if jd_hash in existing_hashes:
                     email["jd_results"].append({
                         "filename": filename,
@@ -126,17 +136,40 @@ def process_jd_attachments(processed_emails, existing_hashes=None):
                     })
                     continue
 
-                # Extract structured JD information using Gemini
+                # Extract structured information using Gemini
                 jd_data = extract_job_description(jd_text)
 
-                # Store hash only after successful extraction
+                jd_data_dict = jd_data.model_dump()
+
+                # Save extracted JD to SQLite
+                saved = save_processed_jd(
+                    jd_hash=jd_hash,
+                    jd_data=jd_data_dict,
+                    source_message_id=email["message_id"],
+                    source_filename=filename,
+                    db_path=db_path
+                )
+
+                # Handle a duplicate inserted by another process
+                if not saved:
+                    existing_hashes.add(jd_hash)
+
+                    email["jd_results"].append({
+                        "filename": filename,
+                        "status": "duplicate",
+                        "jd_hash": jd_hash,
+                        "message": "This JD already exists in the database."
+                    })
+                    continue
+
+                # Remember hash during this pipeline execution
                 existing_hashes.add(jd_hash)
 
                 email["jd_results"].append({
                     "filename": filename,
                     "status": "success",
                     "jd_hash": jd_hash,
-                    "job_description": jd_data.model_dump()
+                    "job_description": jd_data_dict
                 })
 
             except Exception as error:
@@ -147,6 +180,7 @@ def process_jd_attachments(processed_emails, existing_hashes=None):
                 })
 
     return processed_emails
+
 
 def run_placement_pipeline(max_results=10):
     """

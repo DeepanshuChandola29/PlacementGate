@@ -78,7 +78,7 @@ def test_process_placement_emails(monkeypatch):
 from types import SimpleNamespace
 
 
-def test_process_jd_attachments(monkeypatch):
+def test_process_jd_attachments(monkeypatch, tmp_path):
 
     # Mock processed JD email
     processed_emails = [
@@ -131,8 +131,9 @@ def test_process_jd_attachments(monkeypatch):
 
     # Execute JD attachment processing
     results = email_processor.process_jd_attachments(
-        processed_emails
-    )
+    processed_emails,
+    db_path=tmp_path / "test.db"
+)
 
     # Verify results
     jd_result = results[0]["jd_results"][0]
@@ -267,7 +268,10 @@ def test_duplicate_jd_detection(monkeypatch, tmp_path):
         fake_extract_job_description
     )
 
-    result = email_processor.process_jd_attachments(fake_emails)
+    result = email_processor.process_jd_attachments(
+    fake_emails,
+    db_path=tmp_path / "duplicate_test.db"
+)
 
     assert result[0]["jd_results"][0]["status"] == "success"
     assert result[1]["jd_results"][0]["status"] == "duplicate"
