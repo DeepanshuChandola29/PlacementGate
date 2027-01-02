@@ -1,14 +1,30 @@
 
+import pytest
+
 from modules.jd_extraction.document_reader import extract_text
 
-file_path = input("Enter document path: ")
 
-try:
-    extracted_text = extract_text(file_path)
+def test_extract_text_from_txt(tmp_path):
+    file_path = tmp_path / "sample.txt"
 
-    print("\nDocument extracted successfully!")
-    print("\nExtracted Content:\n")
-    print(extracted_text)
+    file_path.write_text(
+        "Python Developer Required",
+        encoding="utf-8"
+    )
 
-except Exception as error:
-    print("\nExtraction Failed:", error)
+    result = extract_text(str(file_path))
+
+    assert result == "Python Developer Required"
+
+
+def test_file_not_found():
+    with pytest.raises(FileNotFoundError):
+        extract_text("non_existing_file.txt")
+
+
+def test_unsupported_file_format(tmp_path):
+    file_path = tmp_path / "sample.csv"
+    file_path.write_text("name,age", encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        extract_text(str(file_path))

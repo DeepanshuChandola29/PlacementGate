@@ -1,28 +1,17 @@
 
 from pathlib import Path
+import base64
+from html.parser import HTMLParser
 
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
-import base64
-from html.parser import HTMLParser
 
 
-class EmailHTMLParser(HTMLParser):
-    """Convert HTML email content into readable text."""
-
-    def __init__(self):
-        super().__init__()
-        self.text_parts = []
-
-    def handle_data(self, data):
-        text = data.strip()
-        if text:
-            self.text_parts.append(text)
-
-    def get_text(self):
-        return "\n".join(self.text_parts)
+# --------------------------------------------------
+# 1. Gmail Configuration
+# --------------------------------------------------
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
 
@@ -32,20 +21,66 @@ CREDENTIALS_FILE = PROJECT_ROOT / "credentials.json"
 TOKEN_FILE = PROJECT_ROOT / "token.json"
 
 
+# --------------------------------------------------
+# 2. HTML Email Parser
+# --------------------------------------------------
+
+
+class EmailHTMLParser(HTMLParser):
+    """Convert HTML emails into clean readable text."""
+
+    def __init__(self):
+        super().__init__()
+        self.text_parts = []
+        self.skip_tags = {"style", "script", "head"}
+        self.skip_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.skip_tags:
+            self.skip_depth += 1
+
+    def handle_endtag(self, tag):
+        if tag in self.skip_tags and self.skip_depth > 0:
+            self.skip_depth -= 1
+
+    def handle_data(self, data):
+        if self.skip_depth == 0:
+            text = " ".join(data.split())
+
+            if text:
+                self.text_parts.append(text)
+
+    def get_text(self):
+        return "\n".join(self.text_parts)
+
+
+
+# --------------------------------------------------
+# 3. Gmail Authentication
+# --------------------------------------------------
+
 def get_gmail_service():
     """Authenticate with Gmail and return Gmail API service."""
 
+    if not CREDENTIALS_FILE.exists():
+        raise FileNotFoundError(
+            f"Gmail credentials not found: {CREDENTIALS_FILE}"
+        )
+
     credentials = None
 
+    # Load previously saved authentication token
     if TOKEN_FILE.exists():
         credentials = Credentials.from_authorized_user_file(
             str(TOKEN_FILE),
             SCOPES
         )
 
+    # Refresh expired credentials
     if credentials and credentials.expired and credentials.refresh_token:
         credentials.refresh(Request())
 
+    # Start OAuth authentication if required
     elif not credentials or not credentials.valid:
         flow = InstalledAppFlow.from_client_secrets_file(
             str(CREDENTIALS_FILE),
@@ -54,11 +89,13 @@ def get_gmail_service():
 
         credentials = flow.run_local_server(port=0)
 
+    # Save updated authentication token
     TOKEN_FILE.write_text(
         credentials.to_json(),
         encoding="utf-8"
     )
 
+    # Build Gmail API service
     service = build(
         "gmail",
         "v1",
@@ -68,12 +105,21 @@ def get_gmail_service():
     return service
 
 
+# --------------------------------------------------
+# 4. Fetch Placement-Related Emails
+# --------------------------------------------------
+
 def fetch_placement_emails(max_results=10):
     """Fetch recent placement-related emails."""
 
     service = get_gmail_service()
 
-    query = 'newer_than:2y {subject:placement subject:hiring subject:recruitment subject:"job opportunity"}'
+    query = (
+        'newer_than:2y '
+        '{subject:placement subject:hiring '
+        'subject:recruitment subject:"job opportunity"}'
+    )
+
     response = service.users().messages().list(
         userId="me",
         q=query,
@@ -106,6 +152,7 @@ def fetch_placement_emails(max_results=10):
         }
 
         for header in headers:
+
             name = header["name"].lower()
 
             if name == "from":
@@ -120,12 +167,26 @@ def fetch_placement_emails(max_results=10):
         email_list.append(email_info)
 
     return email_list
+
+
+# --------------------------------------------------
+# 5. Decode Email Content
+# --------------------------------------------------
+
 def decode_email_data(data):
-    """Decode Gmail's Base64 URL-safe email content."""
+    """Decode Gmail Base64 URL-safe email content."""
 
     decoded_bytes = base64.urlsafe_b64decode(data)
-    return decoded_bytes.decode("utf-8", errors="replace")
 
+    return decoded_bytes.decode(
+        "utf-8",
+        errors="replace"
+    )
+
+
+# --------------------------------------------------
+# 6. Fetch Complete Email Body
+# --------------------------------------------------
 
 def fetch_email_body(message_id):
     """Fetch and extract the complete readable email body."""
@@ -148,7 +209,9 @@ def fetch_email_body(message_id):
             mime_type = part.get("mimeType", "")
             body_data = part.get("body", {}).get("data")
 
+            # Extract email content
             if body_data:
+
                 content = decode_email_data(body_data)
 
                 if mime_type == "text/plain":
@@ -167,14 +230,18 @@ def fetch_email_body(message_id):
 
     process_parts([payload])
 
-    # Prefer plain text
+    # Prefer plain-text content
     if plain_text_parts:
         return "\n".join(plain_text_parts).strip()
 
-    # Fall back to HTML
+    # Fall back to HTML content
     if html_parts:
+
         parser = EmailHTMLParser()
+
         parser.feed("\n".join(html_parts))
+        parser.close()
+
         return parser.get_text()
 
     return "No readable email body found."
